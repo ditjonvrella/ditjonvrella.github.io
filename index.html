@@ -370,9 +370,8 @@ button.ic:has(.ico:only-child){padding:5px 6px} .handle .ico{width:16px;height:1
 .vrow{display:grid;grid-template-columns:minmax(84px,140px) 1fr 34px 84px;gap:8px;align-items:center;font-size:13px}
 .vrow .vm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .vrow b{text-align:right;font-variant-numeric:tabular-nums}
 .vbar{position:relative;height:10px;border-radius:99px;background:color-mix(in srgb,var(--line) 55%,transparent);overflow:hidden}
-.vbar s{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--muted) 28%,transparent)}
 .vbar i{position:absolute;left:0;top:2px;bottom:2px;border-radius:99px;background:var(--c,var(--accent))}
-.vrow.lv0{--c:var(--none)} .vrow.lv1{--c:color-mix(in srgb,var(--accent) 55%,transparent)} .vrow.lv2{--c:var(--good)} .vrow.lv3{--c:var(--accent)} .vrow.lv4{--c:var(--warn)}
+.vrow.lv0{--c:color-mix(in srgb,var(--accent) 22%,transparent)} .vrow.lv1{--c:color-mix(in srgb,var(--accent) 42%,transparent)} .vrow.lv2{--c:color-mix(in srgb,var(--accent) 62%,transparent)} .vrow.lv3{--c:color-mix(in srgb,var(--accent) 82%,transparent)} .vrow.lv4{--c:var(--accent)} .vrow.lv4 .small{color:var(--fg);font-weight:600}
 .umf{display:flex;flex-wrap:wrap;gap:8px 18px} .umf>span{display:flex;flex-direction:column;gap:1px} .umf b{font-variant-numeric:tabular-nums} .umf .sum b{color:var(--accent)}
 details.info summary{cursor:pointer;font-family:var(--f-head);font-weight:600;font-size:15px}
 details.info ul{margin:8px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
@@ -663,8 +662,9 @@ var Calc = (function () {
     return m;
   }
   /** Stufe des Wochenvolumens gegen den Richtwert lo–hi (Sätze/Woche): 0 kaum … 4 sehr viel. */
-  var VOL = ['kaum', 'eher wenig', 'im Richtwert', 'eher viel', 'sehr viel'];
-  function volLevel(n, lo, hi) { lo = num(lo) || 10; hi = num(hi) || 20; return n < lo * 0.5 ? 0 : n < lo ? 1 : n <= hi ? 2 : n <= hi * 1.25 ? 3 : 4; }
+  var VOL = ['wenig', 'eher wenig', 'mittel', 'eher viel', 'viel'];
+  /** Workload relativ zum Durchschnitt aller Muskeln im Split (PRGRSS-Logik), keine festen Richtwerte. */
+  function volLevel(n, avg) { if (!(avg > 0)) return 2; var r = n / avg; return r < 0.5 ? 0 : r < 0.8 ? 1 : r <= 1.25 ? 2 : r <= 1.6 ? 3 : 4; }
   function trained(x) { return !!(x && x.tr && x.tr !== 'Rest'); }
   /** RIR-Muster: „1“ = alle Sätze, „1→0“ = alle 1, letzter 0. */
   function expandRir(pat, n) {
@@ -1734,15 +1734,14 @@ function tabTrain() {
   <div class="row"><button data-a="addSess">+ Session (8 leere Slots)</button><span class="small muted">Zeilen am Griff links ziehen, auch in eine andere Session.</span></div>
   ${CS.exercises.length ? '' : '<div class="small warnc">Die Übungsliste ist leer. Unter „Bibliothek“ einmal aus dem Master übernehmen.</div>'}`;
 }
-/** Sätze pro Woche je Muskel aus dem Split gegen den Richtwert (Standard 10–20, je Athlet änderbar). Reine Planung, keine Auswertung. */
+/** Sätze pro Woche je Muskel aus dem Split, eingestuft im Verhältnis zu den anderen Muskeln (PRGRSS: Workload relativ). Reine Planung, keine Auswertung. */
 function volView(p, vol) {
-  const ks = Object.keys(vol); if (!ks.length) return '';
-  const t = p.training, lo = P(t.volLo) || 10, hi = Math.max(lo, P(t.volHi) || 20), max = Math.max(hi * 1.4, ...ks.map(k => vol[k]));
-  const rows = ks.sort((a, b) => vol[b] - vol[a]).map(m => { const n = vol[m], lv = C.volLevel(n, lo, hi);
-    return `<div class="vrow lv${lv}"><span class="vm">${esc(m)}</span><div class="vbar"><s style="left:${(lo / max * 100).toFixed(1)}%;width:${((hi - lo) / max * 100).toFixed(1)}%"></s><i style="width:${Math.min(100, n / max * 100).toFixed(1)}%"></i></div><b>${N(n, n % 1 ? 1 : 0)}</b><span class="small muted">${C.VOL[lv]}</span></div>`; }).join('');
-  return `<div class="stack" style="gap:6px"><div class="row small"><span class="lbl">Sätze pro Woche je Muskel</span><span class="sp"></span><span class="muted">Richtwert</span>
-      <input class="w-xs" id="tr-vlo" inputmode="numeric" data-c="trvol" data-f="volLo" data-t="num" value="${lo}" aria-label="Richtwert von"><span>–</span><input class="w-xs" id="tr-vhi" inputmode="numeric" data-c="trvol" data-f="volHi" data-t="num" value="${hi}" aria-label="Richtwert bis"><span class="muted">Sätze</span></div>
-    <div class="vol">${rows}</div><div class="small muted">Grauer Bereich = Richtwert. Schwachstellen dürfen darüber liegen, Muskeln ohne Priorität darunter.</div></div>`;
+  const ks = Object.keys(vol).filter(k => vol[k] > 0); if (!ks.length) return '';
+  const avg = ks.reduce((a, k) => a + vol[k], 0) / ks.length, max = Math.max(...ks.map(k => vol[k]));
+  const rows = ks.sort((a, b) => vol[b] - vol[a]).map(m => { const n = vol[m], lv = C.volLevel(n, avg);
+    return `<div class="vrow lv${lv}"><span class="vm">${esc(m)}</span><div class="vbar"><i style="width:${(n / max * 100).toFixed(1)}%"></i></div><b>${N(n, n % 1 ? 1 : 0)}</b><span class="small muted">${C.VOL[lv]}</span></div>`; }).join('');
+  return `<div class="stack" style="gap:6px"><div class="row small"><span class="lbl">Sätze pro Woche je Muskel</span><span class="sp"></span><span class="muted">Ø ${N(avg, 1)} Sätze je Muskel</span></div>
+    <div class="vol">${rows}</div><div class="small muted">Farbe = Workload im Verhältnis zu den anderen Muskeln im Split (wenig → viel), keine festen Richtwerte. Fokus-Muskeln sollten oben stehen.</div></div>`;
 }
 function exRow(s, e, ei, ms) {
   const sm = C.exSummary(e), mi = ms.indexOf(e.muscle), k = `data-s="${s.id}" data-id="${e.id}"`, open = !!CS.open[e.id];
@@ -1921,7 +1920,6 @@ function cChg(t) {
       return mutate(() => { it.g = v; }); }
     case 'trlen': { const n = Math.round(P(t.value) || 0); if (n < 1 || n > 28) { toast('Länge bitte zwischen 1 und 28 Tagen.'); render(); return; }
       return mutate(p => { p.training.length = n; const cy = p.training.cycle || []; while (cy.length < n) cy.push(''); p.training.cycle = cy.slice(0, n); if (p.training.cardio) p.training.cardio = p.training.cardio.slice(0, n); }); }
-    case 'trvol': { if (v !== null && (v < 1 || v > 40)) { toast('Bitte einen Wert zwischen 1 und 40 Sätzen.'); render(); return; } return mutate(p => { p.training[f] = v; }); }
     case 'cyc': return mutate(p => { const cy = p.training.cycle || (p.training.cycle = []); cy[+t.dataset.i] = t.value; });
     case 'cyca': { const i = +t.dataset.i; if (f === 'min' && String(v).trim() !== '' && P(v) === null) { toast('Cardio bitte in Minuten.'); render(); return; }
       return mutate(p => { const ca = p.training.cardio || (p.training.cardio = []); while (ca.length <= i) ca.push(null); const o = ca[i] || {};

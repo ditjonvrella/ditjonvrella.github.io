@@ -887,6 +887,17 @@ const hsh = s => { let h = 5381; s = String(s); for (let i = 0; i < s.length; i+
 const MUS = { C: 'Chest', L: 'Lats / Back', U: 'Upper Back / Traps', SS: 'Shoulders (Side)', SF: 'Shoulders (Front)', SR: 'Shoulders (Rear)', BI: 'Biceps', TR: 'Triceps', Q: 'Quads', H: 'Hamstrings', G: 'Glutes', CA: 'Calves', AD: 'Adductors', AB: 'Abs' };
 /** Wdh.-Bereiche der mitgelieferten Pläne auf Ditjons drei Stufen: 6-10 (schwer), 8-12 (mittel), 10-14 (leicht) – nach der Mitte des Originalbereichs. */
 const RR = r => { const m = String(r).match(/^(\d+)\s*-\s*(\d+)$/); if (!m) return r; const c = (+m[1] + +m[2]) / 2; return c < 8.5 ? '6-10' : c < 11.5 ? '8-12' : '10-14'; };
+/** Kadenz überall als 4 Ziffern (Ablassen, Pause Dehnung, Hochbringen, Pause Kontraktion). Text wie „2s Pause in der Kontraktion“ wird umgerechnet;
+ *  was keine Tempoangabe ist (z. B. „Etwas Momentum“), kommt als x in den Hinweis. Leer = ohne Vorgabe. */
+function cadNorm(t) {
+  t = String(t || '').trim(); if (!t || t === '–') return { k: '', x: '' };
+  if (/^\d,\d,\d,\d$/.test(t)) return { k: t, x: '' };
+  if (/beiden Umkehrpunkten/i.test(t)) return { k: '2,1,0,1', x: '' };
+  const m = t.match(/^(?:(\d)\s*s\s+|kurze[rn]?\s+)?(?:pause|hold)\s+(?:(?:in der|im)\s+(?:vollen\s+)?)?(dehnung|stretch|kontraktion|unten)$/i);
+  if (m) { const n = m[1] || '1'; return { k: /kontraktion/i.test(m[2]) ? '2,0,0,' + n : '2,' + n + ',0,0', x: '' }; }
+  return { k: '', x: t };
+}
+const joinN = (...a) => a.filter(Boolean).join(' · ');
 const TPL_RAW = [
   ['Push Pull FB', 'Ganzkörper als Push/Pull, 4×/Woche', ['Push FB A', 'Pull FB A', '', 'Push FB B', 'Pull FB B', '', ''], {
     'Push FB A': ['C|Incline Machine Press|2|5-8|1→0||Plate Loaded Brustpresse, Fokus auf Lockout', 'SS|Standing Unilateral Cable Lateral Raise|2|6-10|1→0||Kabel auf Hüfthöhe, Cuff oder D-Handle', 'TR|Single Arm Tricep Pushdown|2|6-10|1→0', 'SF|Pin Loaded Shoulder Press Machine|2|5-8|1→0', 'C|Chest Fly|2|6-10|1→0|Kurze Pause im Stretch', 'Q|Single Leg Extension|2|6-10|1→0|2s Pause in der Kontraktion', 'Q|Hack Squat|1|4-6|0-1||Kontinuierliche Wdh., keine lange Intra-Set-Pause'],
@@ -923,7 +934,7 @@ const TPL_WOM = {
     'Quads / Lats': ['AD|Hip Adduction|2|8-12|0-1|Pause in beiden Umkehrpunkten', 'Q|Leg Extension|2|8-12|0-1|Pause in der Kontraktion', 'Q|Hack Squat / Leg Press|2|5-10|0-1|Pause in der vollen Dehnung', 'Q|Front Foot Elevated Smith Machine Split Squat|2|5-10|0-1', 'AB|Ab Crunch Variation (Cable/Bodyweight/Machine)|3|8-12|0-1', 'L|Wide Grip Pulldown (Cable/Machine)|2|5-10|0-1', 'L|Single-Arm Row (Machine/Cable)|2|5-10|0-1'] };
 TPL_RAW.push(['Women\'s / Wellness', 'Unterkörper-Fokus, 2 on – 1 off (im Split auf 4×/Woche umstellbar)', ['Glutes / Delts', 'Quads / Lats', ''], TPL_WOM]);
 const TPL = TPL_RAW.map(([name, desc, cycle, ss]) => ({ name, desc, cycle, ss: Object.keys(ss).map(n => ({ name: n, ex: ss[n].map(r => { const x = r.split('|');
-  return { muscle: MUS[x[0]] || x[0], name: x[1], n: +x[2], reps: RR(x[3]), rir: x[4], kad: x[5] || '', note: x[6] || '', type: x[7] === 'M' ? 'Myo-Reps' : 'Straight Set' }; }) })) }));
+  const c = cadNorm(x[5]); return { muscle: MUS[x[0]] || x[0], name: x[1], n: +x[2], reps: RR(x[3]), rir: x[4], kad: c.k, note: joinN(c.x, x[6]), type: x[7] === 'M' ? 'Myo-Reps' : 'Straight Set' }; }) })) }));
 /* Fokus der mitgelieferten Pläne (nach Satzverteilung): Torso Limbs hat je Limbs-Tag 3+3 Sätze Bizeps/Trizeps → Arme; Rest ausgeglichen. */
 const TPL_FOCUS = { 'Torso Limbs': 'Fokus Arme' }; TPL.forEach(t => { t.focus = /^Women/.test(t.name) ? 'Fokus Unterkörper' : TPL_FOCUS[t.name] || 'Ausgeglichen'; });
 /* ---------- Pläne nach Bewegungsmuster (aus gekauftem E-Book): Musterkatalog, Sessions, Splits je Fokus ---------- */
@@ -1002,10 +1013,15 @@ const PG = PG_SESS.map(([name, note, rows]) => {
   const ex = [];
   rows.forEach(r => { const [pp, n, reps, tempo] = r.split('|'), [lab, key] = pp.split('>'), pat = key || lab, c = PG_CAT[pat];
     const last = ex[ex.length - 1], sets = []; for (let i = 0; i < +n; i++) sets.push({ reps: RR(reps), type: 'Straight Set', rir: '' });
-    if (last && last.lab === lab) { if (last.kad !== tempo) last.kads.push('ab Satz ' + (last.sets.length + 1) + ': ' + (tempo || '–')); last.sets = last.sets.concat(sets); return; }
-    ex.push({ lab: lab, pat: pat, muscle: c ? MUS[c[0]] : '', kad: tempo, kads: [], sets: sets }); });
-  ex.forEach(e => { if (e.kads.length) e.kad = (e.kad || '–') + ' · ' + e.kads.join(' · ');
-    const r0 = e.sets[0].reps; if (e.sets.some(s => s.reps !== r0)) { const k = e.sets.findIndex(s => s.reps !== r0); e.sets.forEach((s, i) => { s.type = i < k ? 'Top Set' : 'Back-off'; }); } });
+    if (last && last.lab === lab) { if (last.tempo !== tempo) last.kads.push([last.sets.length, tempo]); last.sets = last.sets.concat(sets); return; }
+    ex.push({ lab: lab, pat: pat, muscle: c ? MUS[c[0]] : '', tempo: tempo, kads: [], sets: sets }); });
+  ex.forEach(e => {
+    const r0 = e.sets[0].reps; if (e.sets.some(s => s.reps !== r0)) { const k = e.sets.findIndex(s => s.reps !== r0); e.sets.forEach((s, i) => { s.type = i < k ? 'Top Set' : 'Back-off'; }); }
+    e.sets.forEach((s, i) => { s.rir = i < e.sets.length - 1 ? '1' : '0'; });   // Buch hat keine RIR-Angabe → Standard 1→0
+    const c = cadNorm(e.tempo); e.kad = c.k;
+    e.note = joinN(c.x, ...e.kads.map(([i, t]) => { const v = cadNorm(t).k || 'ohne Vorgabe', bo = e.sets[i].type === 'Back-off' && e.sets[i - 1].type === 'Top Set';
+      return (bo ? 'Back-off' : 'ab Satz ' + (i + 1)) + ': ' + v; }));
+    delete e.tempo; delete e.kads; });
   return { name: name, note: note, ex: ex };
 });
 /* „Upper (focus of choice)“: Fokus frei wählbar – angelegt mit den Chest-Focus-Übungen, Back Focus über die Session-Vorlage. */
@@ -1034,7 +1050,7 @@ function tplSuggest(name) {
   return best;
 }
 function tplEx(x) { return { id: uid('e'), muscle: x.muscle, name: x.name, kad: x.kad, note: x.note, sets: C.makeSets(x.n, x.reps, x.rir, x.type) }; }
-function pgEx(x) { return { id: uid('e'), muscle: x.muscle, name: x.lab, kad: x.kad, note: '', sets: C.clone(x.sets) }; }   // Bewegungsmuster steht als Übung drin
+function pgEx(x) { return { id: uid('e'), muscle: x.muscle, name: x.lab, kad: x.kad, note: x.note || '', sets: C.clone(x.sets) }; }   // Bewegungsmuster steht als Übung drin
 /** Ist der Name ein Bewegungsmuster oder eine Katalog-Übung dieses Muskels? */
 function pgKnown(m, n) { n = String(n || '').toLowerCase(); return PG_PAT.some(q => MUS[PG_CAT[q][0]] === m && (q.toLowerCase() === n || PG_CAT[q][1].some(x => x.toLowerCase() === n))); }
 function pgMuscle(n) { n = String(n || '').toLowerCase(); const q = PG_PAT.find(z => z.toLowerCase() === n || PG_CAT[z][1].some(x => x.toLowerCase() === n)); return q ? MUS[PG_CAT[q][0]] : ''; }
